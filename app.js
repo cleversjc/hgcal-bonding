@@ -1,3 +1,4 @@
+import { emptyModuleIds } from './persistence.js';
 import { CELL_POSITIONS, GROUP_POSITIONS, MAP_IMAGE, BUILTIN_MAPPING, GROUNDING, BACKSIDE_ORDER, DOMAIN_NOTES, REFERENCE_MAP_METADATA, REFERENCE_COORDINATES } from './domain-data.js';
 import { normalizeTarget, normalizeWire, wireKey, parseMapping, validateAgainstBuiltin, getMappings, resolveStoredMappings, lookupTarget, lookupWire, coverage, csvEncode } from './mapping.js';
 import { loadState, saveState, clearOgpAndIssues, makeBackup, readBackup, mergeBackup, getImage, getImageBlob, hydrateState, getBackupInfo, noteBackup, fingerprint, checkpointBackup, prepareRollback } from './storage.js';
@@ -277,6 +278,13 @@ function fieldPanel(rows) {
   const progress=progressFor(state.ogpRows||[],ui.ogpModule),moduleLabel=ui.ogpModule==='all'?'全部模块视图':ui.ogpModule;
   return '<section class="field-panel" aria-label="连续检查"><div class="field-module-row"><button class="field-module mono" data-act="module">'+e(moduleLabel)+'</button><button class="text-button" data-act="module">切换模块</button></div><div class="field-current"><strong>'+(current?'W'+e(current.wire):!progress.total?'待导入':!progress.remaining?'已完成':'暂无匹配项')+'</strong><span>完成 '+progress.completed+' / '+progress.total+' · 剩余 '+progress.remaining+'</span></div><progress value="'+progress.completed+'" max="'+(progress.total||1)+'" aria-label="模块完成进度"></progress><div class="field-controls"><button class="button small" data-act="ogp-previous" '+(!current?'disabled':'')+'>上一项</button><button class="button small" data-act="ogp-next" '+(!current?'disabled':'')+'>下一项</button><form id="ogp-jump-form"><label class="sr-only" for="ogp-jump">跳转到 Wire</label><input id="ogp-jump" name="wire" inputmode="numeric" autocomplete="off" placeholder="输入 Wire" value="'+e(ui.wireJump)+'"><button class="button small" type="submit">跳转</button></form></div><div class="field-backup"><span>'+e(backupSummary(ui.ogpModule==='all'?null:ui.ogpModule))+'</span><button class="text-button" data-act="backup-module" '+(ui.ogpModule==='all'?'disabled':'')+'>备份本模块</button></div></section>';
 }
+function resetClearedField() {
+  ui.ogpLimits={};ui.wireJump='';ui.ogpStatus='unfinished';undoCompletion=null;
+  syncFieldModule(state.activeModuleId);
+}
+function syncPrunedField() {
+  if(ui.ogpModule!=='all'&&!state.modules.some(m=>m.id===ui.ogpModule))syncFieldModule(state.activeModuleId);
+}
 function restoreField() {
   const has=id=>state.modules.some(m=>m.id===id);
   ui.ogpModule=savedField&&(savedField.moduleId==='all'||has(savedField.moduleId))?savedField.moduleId:has(state.activeModuleId)?state.activeModuleId:(state.ogpRows||[])[0]?.moduleId||'all';
@@ -367,7 +375,7 @@ function ogpImageModal(id,preview=false) {
 }
 function mappingPage() {
   const cov=coverage(entries);
-  return '<div class="page-title"><h1>映射与资料</h1></div>'+mappingConflictPanel()+recoveryPanel()+'<div class="mapping-layout clean-settings"><div class="stack"><section class="card"><div class="card-head"><h2>数据备份</h2><span class="badge">仅存本机</span></div><div class="card-pad"><p class="data-count">'+state.modules.length+' 个模块 · '+state.records.length+' 条异常 · '+(state.ogpRows||[]).length+' 条 OGP 检测</p><div class="settings-actions">'+button('backup-zip','完整 ZIP 备份','download','primary')+button('backup-module','当前模块 ZIP','download')+button('backup','上一版兼容 JSON','download','small')+button('restore','恢复备份','upload')+'</div><p class="essential-note">'+e(backupSummary())+'</p><p class="essential-note">ZIP 包含原图，文件更小；兼容 JSON 可供上一版恢复。导出后请确认文件已保存。</p></div></section><section class="card"><div class="card-head"><h2>手机使用</h2>'+button('mobile-help','安装 / 帮助','','small')+'</div><div class="card-pad"><p data-mobile-status>'+mobileStatusLabel()+'</p><p class="release-label">2026.11.27 · 开发版 / C142、C143 线号修订</p><div class="settings-actions">'+button('rebuild-offline-cache','清除并重建离线缓存','reset','small')+button('clear-ogp-and-issues','清除 OGP 与问题记录','','small')+'</div></div></section></div><div class="stack"><section class="card"><div class="card-head"><h2>LD V3 编号表</h2><span class="badge">'+(cov.signalCells===198&&cov.signalWires===594?'完整':'部分映射')+'</span></div><div class="card-pad"><p class="data-count">'+cov.signalCells+' 个 Cell · '+cov.signalWires+' 根信号线</p><p class="essential-note">'+cov.groups+' 个屏蔽 / 保护环位点</p><div class="settings-actions">'+button('import-mapping','导入映射','upload','small')+button('export-mapping','导出映射','download','small')+button('mapping-template','格式示例','download','small')+'</div></div></section><details class="card settings-details"><summary>屏蔽 / 保护环编号</summary><table class="mapping-table"><thead><tr><th>类型</th><th>位点</th><th>Wire</th></tr></thead><tbody>'+BUILTIN_MAPPING.filter(r=>r.kind!=='signal').map(r=>'<tr><td>'+e(KINDS[r.kind].split(' · ')[0])+'</td><td class="mono">'+e(r.target)+'</td><td class="mono">W'+e(r.wires[0])+'–'+e(r.wires.at(-1))+'</td></tr>').join('')+'</tbody></table></details><details class="card settings-details"><summary>来源与坐标说明</summary><div class="card-pad"><p class="essential-note">内置编号表：LD_V3_Channels线编号_XY位置.pdf，第 1–2 页。<br>'+e(REFERENCE_MAP_METADATA.version)+'</p>'+(state.mappingMeta?'<p class="essential-note">用户导入：'+e(state.mappingMeta.version)+' · '+e(state.mappingMeta.source)+' · '+date(state.mappingMeta.importedAt,true)+'</p>':'')+'<ul class="source-notes">'+[DOMAIN_NOTES[2],DOMAIN_NOTES[3],DOMAIN_NOTES[4],DOMAIN_NOTES[5],DOMAIN_NOTES[9],DOMAIN_NOTES[10],DOMAIN_NOTES[8]].map(n=>'<li>'+e(n)+'</li>').join('')+'</ul></div></details><details class="card settings-details"><summary>使用说明</summary><div class="card-pad"><p>选择模块 → 查询或点选位置 → 记录异常 → 更新处理结果。</p><p>记录人姓名仅是本地字段，不需要账号。各设备不自动同步；清除数据、卸载或换手机前先导出完整 JSON。</p><p>恢复备份只补入新记录；同 ID 保留本机版本。CSV 用于汇总，不包含照片。</p><p>误录可作废，原始记录保留，当前不能撤销。软件不自动判断模块合格或允许流转，未连接现场数据库。</p><p>仅适用于 LD V3 完整模块。其他模板需单独配置，验收与接地操作以当前现场 SOP 为准。</p></div></details></div></div>';
+  return '<div class="page-title"><h1>映射与资料</h1></div>'+mappingConflictPanel()+recoveryPanel()+'<div class="mapping-layout clean-settings"><div class="stack"><section class="card"><div class="card-head"><h2>数据备份</h2><span class="badge">仅存本机</span></div><div class="card-pad"><p class="data-count">'+state.modules.length+' 个模块 · '+state.records.length+' 条异常 · '+(state.ogpRows||[]).length+' 条 OGP 检测</p><div class="settings-actions">'+button('backup-zip','完整 ZIP 备份','download','primary')+button('backup-module','当前模块 ZIP','download')+button('backup','上一版兼容 JSON','download','small')+button('restore','恢复备份','upload')+'</div><p class="essential-note">'+e(backupSummary())+'</p><p class="essential-note">ZIP 包含原图，文件更小；兼容 JSON 可供上一版恢复。导出后请确认文件已保存。</p></div></section><section class="card"><div class="card-head"><h2>手机使用</h2>'+button('mobile-help','安装 / 帮助','','small')+'</div><div class="card-pad"><p data-mobile-status>'+mobileStatusLabel()+'</p><p class="release-label">2026.12.03 · 测试版 / OGP 编号清理</p><div class="settings-actions">'+button('rebuild-offline-cache','清除并重建离线缓存','reset','small')+button('clear-ogp-and-issues','清除 OGP 与问题记录','','small')+button('clear-empty-modules','清理空模块编号','','small')+'</div></div></section></div><div class="stack"><section class="card"><div class="card-head"><h2>LD V3 编号表</h2><span class="badge">'+(cov.signalCells===198&&cov.signalWires===594?'完整':'部分映射')+'</span></div><div class="card-pad"><p class="data-count">'+cov.signalCells+' 个 Cell · '+cov.signalWires+' 根信号线</p><p class="essential-note">'+cov.groups+' 个屏蔽 / 保护环位点</p><div class="settings-actions">'+button('import-mapping','导入映射','upload','small')+button('export-mapping','导出映射','download','small')+button('mapping-template','格式示例','download','small')+'</div></div></section><details class="card settings-details"><summary>屏蔽 / 保护环编号</summary><table class="mapping-table"><thead><tr><th>类型</th><th>位点</th><th>Wire</th></tr></thead><tbody>'+BUILTIN_MAPPING.filter(r=>r.kind!=='signal').map(r=>'<tr><td>'+e(KINDS[r.kind].split(' · ')[0])+'</td><td class="mono">'+e(r.target)+'</td><td class="mono">W'+e(r.wires[0])+'–'+e(r.wires.at(-1))+'</td></tr>').join('')+'</tbody></table></details><details class="card settings-details"><summary>来源与坐标说明</summary><div class="card-pad"><p class="essential-note">内置编号表：LD_V3_Channels线编号_XY位置.pdf，第 1–2 页。<br>'+e(REFERENCE_MAP_METADATA.version)+'</p>'+(state.mappingMeta?'<p class="essential-note">用户导入：'+e(state.mappingMeta.version)+' · '+e(state.mappingMeta.source)+' · '+date(state.mappingMeta.importedAt,true)+'</p>':'')+'<ul class="source-notes">'+[DOMAIN_NOTES[2],DOMAIN_NOTES[3],DOMAIN_NOTES[4],DOMAIN_NOTES[5],DOMAIN_NOTES[9],DOMAIN_NOTES[10],DOMAIN_NOTES[8]].map(n=>'<li>'+e(n)+'</li>').join('')+'</ul></div></details><details class="card settings-details"><summary>使用说明</summary><div class="card-pad"><p>选择模块 → 查询或点选位置 → 记录异常 → 更新处理结果。</p><p>记录人姓名仅是本地字段，不需要账号。各设备不自动同步；清除数据、卸载或换手机前先导出完整 JSON。</p><p>恢复备份只补入新记录；同 ID 保留本机版本。CSV 用于汇总，不包含照片。</p><p>误录可作废，原始记录保留，当前不能撤销。软件不自动判断模块合格或允许流转，未连接现场数据库。</p><p>仅适用于 LD V3 完整模块。其他模板需单独配置，验收与接地操作以当前现场 SOP 为准。</p></div></details></div></div>';
 }
 function openModal(title,subtitle,body,foot='',large=false) {
   modalEpoch++;
@@ -595,11 +603,22 @@ async function onAction(el) {
   if(a==='clear-ogp-and-issues'){
     modalKind='clear-ogp-and-issues';
     openModal('清除 OGP 与问题记录','此操作不可撤销，建议先导出完整备份。',
-      '<p>永久删除本安装的全部 OGP 导入批次、检测、处理历史和原图，以及手工记录的异常、附件和附在这些异常上的拉力值。这里的本机升级快照也会清除这些项目。</p><p>模块、整体情况及其照片、自定义映射、设置、离线应用文件和其他版本的数据会保留。已导出的备份文件仍由你保管。</p><div class="field"><label for="clear-records-confirmation">输入「删除」确认</label><input id="clear-records-confirmation" autocomplete="off"></div>',
+      '<p>永久删除本安装的全部 OGP 导入批次、检测、处理历史和原图，以及手工记录的异常、附件和附在这些异常上的拉力值。这里的本机升级快照也会清除这些项目。</p><p>仅由 OGP 导入创建、且没有异常或总体记录的模块编号也会移除。手动创建的模块及有其他记录的模块会保留。总体情况及其照片、自定义映射、设置、离线应用文件和其他版本的数据会保留。已导出的备份文件仍由你保管。</p><div class="field"><label for="clear-records-confirmation">输入「删除」确认</label><input id="clear-records-confirmation" autocomplete="off"></div>',
       button('backup-zip','先导出完整备份','download')+button('close-modal','取消')+button('confirm-clear-ogp-and-issues','永久删除','','primary'));
   }
-  if(a==='confirm-clear-ogp-and-issues'&&modalKind==='clear-ogp-and-issues'){
-    if($('#clear-records-confirmation').value.trim()!=='删除'){error('请输入「删除」确认。');return;}
+  if(a==='clear-empty-modules'){
+    const ids=emptyModuleIds(state).sort();
+    if(!ids.length){toast('没有可清理的空模块编号。');return;}
+    modalKind='clear-empty-modules';
+    openModal('清理空模块编号','只删除你勾选且没有关联记录的模块编号。',
+      '<p>以前已清除报告留下的空编号可在这里移除。此操作不删除 OGP、异常或总体记录。</p>'+ids.map(id=>'<label class="check-label"><input type="checkbox" data-empty-module value="'+e(id)+'"><span class="mono">'+e(id)+'</span></label>').join(''),
+      button('close-modal','取消')+button('confirm-clear-empty-modules','删除所选编号','','primary'),true);
+  }
+  const emptyOnly=a==='confirm-clear-empty-modules'&&modalKind==='clear-empty-modules';
+  if(emptyOnly||(a==='confirm-clear-ogp-and-issues'&&modalKind==='clear-ogp-and-issues')){
+    const selectedIds=emptyOnly?$$('[data-empty-module]:checked').map(input=>input.value):[];
+    if(emptyOnly&&!selectedIds.length){error('请先勾选要删除的编号。');return;}
+    if(!emptyOnly&&$('#clear-records-confirmation').value.trim()!=='删除'){error('请输入「删除」确认。');return;}
     if(!navigator.locks){error('此浏览器无法安全锁定多窗口写入，请在支持 Web Locks 的浏览器中使用此功能。');return;}
     const epoch=modalEpoch;
     const controls=$$('.modal button, .modal input');
@@ -607,11 +626,13 @@ async function onAction(el) {
     for(const control of controls)control.disabled=true;
     try{
       commitQueue=commitQueue.catch(()=>{}).then(()=>navigator.locks.request('hgcal-bonding-save',async()=>{
-        state=await clearOgpAndIssues();backupInfo=null;
-        releaseClearedImageUrls();updateEntries();render();channel?.postMessage('records-cleared');
+        state=await clearOgpAndIssues({emptyOnly,selectedIds});backupInfo=null;
+        if(emptyOnly)syncPrunedField();
+        else {resetClearedField();releaseClearedImageUrls();}
+        updateEntries();render();channel?.postMessage(emptyOnly?'modules-pruned':'records-cleared');
       }));
       await commitQueue;
-      if(epoch===modalEpoch){closeModal(true);toast('本安装的 OGP 与问题记录已清除。');}
+      if(epoch===modalEpoch){closeModal(true);toast(emptyOnly?'所选空模块编号已删除。':'本安装的 OGP 与问题记录已清除。');}
     }finally{
       clearingRecords=false;
       for(const control of controls)if(control.isConnected)control.disabled=false;
@@ -877,7 +898,7 @@ try{
   initMobileApp(refreshMobileStatus);
   if('BroadcastChannel' in window){
     channel=new BroadcastChannel('hgcal-bonding-updates');
-    channel.onmessage=async event=>{try{state=await loadState({images:false});if(event.data==='records-cleared'){backupInfo=null;releaseClearedImageUrls();}updateEntries();render();}catch{toast('其他窗口更新后读取失败，请刷新。');}};
+    channel.onmessage=async event=>{try{state=await loadState({images:false});if(event.data==='records-cleared'){backupInfo=null;resetClearedField();releaseClearedImageUrls();}else if(event.data==='modules-pruned'){backupInfo=null;syncPrunedField();}updateEntries();render();}catch{toast('其他窗口更新后读取失败，请刷新。');}};
   }
 }catch(ex){
   $('#app').innerHTML='<div class="boot"><span class="boot-hex">⬡</span><h1>本机记录暂时无法读取</h1><p>'+e(ex.message)+'</p><p>请使用允许保存网站数据的浏览器，并刷新重试。</p><p><a class="button" href="./previous-dev/">打开上一版（原记录仍保留）</a></p></div>';

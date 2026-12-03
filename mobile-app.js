@@ -1,5 +1,5 @@
 // Keep this version equal to sw.js; bump both for every shell release.
-const SHELL_VERSION = '2026-11-27-ld-v3-cell-wires-v1';
+const SHELL_VERSION = '2026-12-03-ogp-module-cleanup-v1';
 let started = false;
 let installEvent = null;
 let registration = null;

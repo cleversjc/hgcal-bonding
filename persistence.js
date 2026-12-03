@@ -1,3 +1,18 @@
+export function emptyModuleIds(state) {
+  const referenced = new Set([
+    ...state.records.map(row => row.moduleId),
+    ...(state.overallRecords || []).map(row => row.moduleId),
+    ...(state.ogpRows || []).map(row => row.moduleId),
+    ...(state.ogpImports || []).flatMap(report => report.pages.map(page => page.moduleId))
+  ]);
+  return state.modules.filter(module => !referenced.has(module.id)).map(module => module.id);
+}
+
+function pruneModules(state, removed) {
+  const modules = state.modules.filter(module => !removed.has(module.id));
+  return {...state, modules, activeModuleId: removed.has(state.activeModuleId) ? null : state.activeModuleId};
+}
+
 // Image bytes are immutable and stored once; normal edits only read/write metadata.
 // The original v1 database is intentionally retained for the previous-dev app.
 export function createPersistence({ emptyState, validateState }) {
@@ -85,17 +100,30 @@ export function createPersistence({ emptyState, validateState }) {
   }
   async function loadState({images=true}={}) {await ensure();const state=await read(connection,'state','main')||emptyState();return images?hydrateState(state):state;}
   async function saveState(state) {await ensure();return write(state);}
-  async function clearOgpAndIssues() {
+  async function clearOgpAndIssues({emptyOnly = false, selectedIds = []} = {}) {
     await ensure();
     const tx=connection.transaction(['state','images','checkpoints'],'readwrite');
     const done=finished(tx), states=tx.objectStore('state'), images=tx.objectStore('images');
     const removedImages=new Set(), keptImages=new Set();
     let cleaned, failure;
+    const selected = new Set(selectedIds);
     function clear(snapshot) {
+      if (emptyOnly) return pruneModules(snapshot, new Set(emptyModuleIds(snapshot).filter(id => selected.has(id))));
+      // Legacy imports recorded the creation timestamp and operator on both objects.
+      const origins = new Set((snapshot.ogpImports || []).flatMap(report =>
+        report.pages.map(page => JSON.stringify([page.moduleId, report.importedAt, report.operator]))));
+      const retained = new Set([
+        ...snapshot.records.map(row => row.moduleId),
+        ...(snapshot.overallRecords || []).map(row => row.moduleId)
+      ]);
+      const removed = new Set(snapshot.modules.filter(module =>
+        !retained.has(module.id) && module.program === '' &&
+        origins.has(JSON.stringify([module.id, module.createdAt, module.operator]))
+      ).map(module => module.id));
       for (const image of snapshot.ogpImages || []) removedImages.add(image.id);
       for (const record of snapshot.records) for (const photo of record.photos) removedImages.add(photo.id);
       for (const record of snapshot.overallRecords || []) for (const photo of record.photos) keptImages.add(photo.id);
-      return {...snapshot, records:[], ogpRows:[], ogpImports:[], ogpImages:[]};
+      return pruneModules({...snapshot, records:[], ogpRows:[], ogpImports:[], ogpImages:[]}, removed);
     }
     function step(callback) {
       try { callback(); }
@@ -107,6 +135,12 @@ export function createPersistence({ emptyState, validateState }) {
       const main=states.get('main');
       main.onsuccess=()=>step(()=>{
         cleaned=clear(main.result || emptyState());
+        if (emptyOnly) {
+          const remaining = new Set(cleaned.modules.map(module => module.id));
+          for (const id of selected) if (remaining.has(id)) {
+            throw new Error('所选模块已有关联记录，请关闭后重新核对。');
+          }
+        }
         validateState(cleaned,{allowImageRefs:true});
         const checkpoints=tx.objectStore('checkpoints').openCursor();
         checkpoints.onsuccess=()=>step(()=>{
