@@ -4,7 +4,7 @@ LD V3 bonding 编号查询、异常记录与模块总体情况记录工具。
 
 ## OGP 编号对照更新（2026-11-27）
 
-稳定版 1.3.0 和测试版导入 PDF 或 OGP 预处理 JSON 时，统一按 LD V3 位点编号查表，取第一根 Wire。选择文件并填写导入人后即可解析，核对预览后保存。数字 Cell 和正面字母位点都可直接读取。
+稳定版 1.3.1 和测试版导入 PDF 或 OGP 预处理 JSON 时，统一按 LD V3 位点编号查表，取第一根 Wire。选择文件并填写导入人后即可解析，核对预览后保存。数字 Cell 和正面字母位点都可直接读取。
 
 | 报告编号 | 数据库位点 | 定位 Wire |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ LD V3 bonding 编号查询、异常记录与模块总体情况记录工具。
 
 开发版地址：https://cleversjc.github.io/hgcal-bonding/
 
-稳定版 1.3.0 的入口为 <https://cleversjc.github.io/hgcal-bonding/stable-v1/>。升级与回退说明见 [稳定版发布说明](stable-v1/RELEASE.md)。
+稳定版 1.3.1 的入口为 <https://cleversjc.github.io/hgcal-bonding/stable-v1/>。升级与回退说明见 [稳定版发布说明](stable-v1/RELEASE.md)。
 
 ## 使用
 1. 选择或新建 Module ID。

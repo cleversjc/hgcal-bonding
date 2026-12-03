@@ -70,9 +70,8 @@ async function test() {
       const {page, before, ids} = entry;
       const other = fixtures.find(item=>item!==entry);
       const unaffected = await read(other.page);
-      const dev=entry.url===root;
       const navOgp=page=>page.locator('.bottom-nav [data-view="ogp"]').click();
-      if(dev){
+      {
         await at(page);await act(page,'clear-empty-modules').click();
         const options=page.locator('[data-empty-module]');
         assert.deepEqual((await options.evaluateAll(nodes=>nodes.map(n=>n.value))).sort(),[ids.manual,ids.old].sort());
@@ -114,7 +113,7 @@ async function test() {
       await confirm();
       await page.locator('.modal').waitFor({state:'hidden'});
       const expected={...before, records:[],ogpRows:[],ogpImports:[],ogpImages:[]};
-      if(dev){
+      {
         expected.modules=before.modules.filter(m=>m.id!==ids.ogpOnly);
         expected.activeModuleId=null;
         await navOgp(page);
@@ -140,7 +139,7 @@ async function test() {
       await at(page);
       assert.deepEqual(await read(page),expected);
       await context.setOffline(false);
-      if(dev){
+      {
         await act(page,'clear-empty-modules').click();
         await page.locator(`[data-empty-module][value="${ids.old}"]`).check();
         await act(page,'confirm-clear-empty-modules').click();
